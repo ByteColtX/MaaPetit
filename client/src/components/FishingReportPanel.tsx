@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
@@ -40,9 +40,18 @@ import {
 } from '@/utils/fishingProfit';
 import { reconcileStaleRunningDays } from '@/utils/fishingSessionStatus';
 import { calculateCatchRatePct } from '@/utils/fishingStats';
+import { findFishCreatureId } from '@/utils/handbookCreatures';
 import { ConfirmDialog } from './ConfirmDialog';
 import { FishingProfitCard } from './FishingProfitCard';
 import { Segmented } from './ui/FeaturePage';
+
+/** 鱼种标签单击后等待双击的窗口（毫秒），用于区分「单击看详情」与「双击筛选」。 */
+const SPECIES_DOUBLE_CLICK_WINDOW = 250;
+
+const CreatureWorkbenchModal = lazy(async () => {
+  const module = await import('./CreatureWorkbenchModal');
+  return { default: module.CreatureWorkbenchModal };
+});
 
 export type FishingMode = 'spot' | 'coastal' | 'bazaar_bridge' | 'inland_lake' | 'assist';
 
@@ -473,10 +482,53 @@ export function FishingReportPanel({
   const [profitScope, setProfitScope] = useState<'day' | 'month'>('day');
   const [hoverDay, setHoverDay] = useState<string | null>(null);
   const [pendingClearTarget, setPendingClearTarget] = useState<FishingClearTarget | null>(null);
+  const [previewCreatureId, setPreviewCreatureId] = useState<string | null>(null);
   const [localProfitSettings, setLocalProfitSettings] = useState<FishingProfitSettings>(() =>
     loadFishingProfitSettings(),
   );
   const profitSettings = externalProfitSettings ?? localProfitSettings;
+
+  // ── 鱼种标签交互：单击看生物手册详情，双击切换 / 取消筛选 ──
+  const speciesClickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearSpeciesClickTimer = useCallback(() => {
+    if (speciesClickTimer.current !== null) {
+      clearTimeout(speciesClickTimer.current);
+      speciesClickTimer.current = null;
+    }
+  }, []);
+  useEffect(() => clearSpeciesClickTimer, [clearSpeciesClickTimer]);
+
+  const applyFishFilter = useCallback((name: string, active = false) => {
+    const next = active ? 'all' : name;
+    setFishFilter(next);
+    if (next !== 'all') setMetric('catches');
+  }, []);
+
+  const handleSpeciesChipClick = useCallback(
+    (name: string, active = false) => {
+      const creatureId = findFishCreatureId(name);
+      // 手册未收录的鱼名（例如新版本新增鱼种）继续沿用原来的单击筛选
+      if (!creatureId) {
+        applyFishFilter(name, active);
+        return;
+      }
+      clearSpeciesClickTimer();
+      speciesClickTimer.current = setTimeout(() => {
+        speciesClickTimer.current = null;
+        setPreviewCreatureId(creatureId);
+      }, SPECIES_DOUBLE_CLICK_WINDOW);
+    },
+    [applyFishFilter, clearSpeciesClickTimer],
+  );
+
+  const handleSpeciesChipDoubleClick = useCallback(
+    (name: string, active = false) => {
+      clearSpeciesClickTimer();
+      applyFishFilter(name, active);
+    },
+    [applyFishFilter, clearSpeciesClickTimer],
+  );
+
   const handleChangeProfitSettings = (next: FishingProfitSettings) => {
     if (externalOnChangeProfitSettings) {
       externalOnChangeProfitSettings(next);
@@ -1398,16 +1450,14 @@ export function FishingReportPanel({
                             total: formatDough(unitWeighted * qty),
                           })
                         : undefined;
+                      const chipHint = '单击查看生物手册详情，双击按该鱼种筛选';
                       return (
                         <button
                           key={name}
                           type="button"
-                          title={chipTitle}
-                          onClick={() => {
-                            const next = active ? 'all' : name;
-                            setFishFilter(next);
-                            if (next !== 'all') setMetric('catches');
-                          }}
+                          title={chipTitle ? `${chipTitle}\n${chipHint}` : chipHint}
+                          onClick={() => handleSpeciesChipClick(name, active)}
+                          onDoubleClick={() => handleSpeciesChipDoubleClick(name, active)}
                           className={clsx(
                             'inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2 text-xs font-medium tabular-nums transition-colors',
                             rarity === 'gold'
@@ -1602,10 +1652,9 @@ export function FishingReportPanel({
                                   <button
                                     key={name}
                                     type="button"
-                                    onClick={() => {
-                                      setFishFilter(name);
-                                      setMetric('catches');
-                                    }}
+                                    title="单击查看生物手册详情，双击按该鱼种筛选"
+                                    onClick={() => handleSpeciesChipClick(name, fishFilter === name)}
+                                    onDoubleClick={() => handleSpeciesChipDoubleClick(name, fishFilter === name)}
                                     className={clsx(
                                       'inline-flex h-6 items-center gap-1 rounded-[4px] border px-2 text-xs font-medium tabular-nums transition-colors',
                                       rarity === 'gold'
@@ -1642,6 +1691,19 @@ export function FishingReportPanel({
           </section>
           </div>
         </>
+      )}
+
+      {/* 鱼种标签单击预览：直接复用生物手册的鱼类详情弹窗 */}
+      {previewCreatureId && (
+        <Suspense fallback={null}>
+          <CreatureWorkbenchModal
+            key={previewCreatureId}
+            open
+            variant="modal"
+            initialCreatureId={previewCreatureId}
+            onClose={() => setPreviewCreatureId(null)}
+          />
+        </Suspense>
       )}
 
       <ConfirmDialog
