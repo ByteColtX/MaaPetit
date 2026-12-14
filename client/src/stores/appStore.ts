@@ -113,6 +113,7 @@ import {
   patchWebUILayout,
 } from '@/services/appearanceStorage';
 import { isTauri } from '@/utils/paths';
+import { loadLastPage, saveLastPage } from '@/utils/pageMemory';
 import {
   convertPresetOptionValue,
   generateId,
@@ -734,8 +735,8 @@ export const useAppStore = create<AppState>()(
     globalHotkeyError: null,
     setGlobalHotkeyError: (err) => set({ globalHotkeyError: err }),
 
-    // 当前页面
-    currentPage: 'main',
+    // 当前页面（启动时恢复上次停留的页面，刷新 / 重开后可留在原处）
+    currentPage: loadLastPage() ?? 'main',
     setCurrentPage: (page) => set({ currentPage: page }),
 
     settingsTargetSection: null,
@@ -3302,6 +3303,13 @@ useAppStore.subscribe(
       _lastPersistedConfigJson = null;
     }
   },
+);
+
+// 页面记忆：无论从侧边栏、快捷键还是其他入口切换根页面，都落盘到 localStorage，
+// 刷新（F5）或重开窗口后由初始状态恢复，避免回到首页。
+useAppStore.subscribe(
+  (state) => state.currentPage,
+  (page) => saveLastPage(page),
 );
 
 // 订阅需要保存的状态变化
