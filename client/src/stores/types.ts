@@ -60,16 +60,11 @@ export interface LogEntry {
 
 export type Theme = 'light' | 'dark' | 'system';
 export type Language = 'system' | 'zh-CN' | 'zh-TW' | 'en-US' | 'ja-JP' | 'ko-KR' | 'vi-VN';
-/** 全部根页面。运行期用于校验「页面记忆」中保存的页面是否仍然存在。 */
+/** 当前可用根页面。运行期用于校验「页面记忆」中保存的页面是否仍然存在。 */
 export const PAGE_VIEWS = [
   'main',
   'settings',
   'statistics',
-  'blessing',
-  'exploration',
-  'resonance',
-  'wardrobe',
-  'routes',
   'aggregator',
   'crop',
   'flower',
