@@ -1471,8 +1471,8 @@ export function FishingReportPanel({
                           })
                         : undefined;
                       const chipHint = findFishCreatureId(name)
-                        ? '单击查看生物手册详情，双击按该鱼种筛选'
-                        : '单击按该鱼种筛选';
+                        ? T('detail.chipHintMapped')
+                        : T('detail.chipHintUnmapped');
                       return (
                         <button
                           key={name}
@@ -1671,8 +1671,8 @@ export function FishingReportPanel({
                               {sessionFish.map(([name, qty]) => {
                                 const rarity = getFishRarity(name, sessionRarityMap[name]);
                                 const chipHint = findFishCreatureId(name)
-                                  ? '单击查看生物手册详情，双击按该鱼种筛选'
-                                  : '单击按该鱼种筛选';
+                                  ? T('detail.chipHintMapped')
+                                  : T('detail.chipHintUnmapped');
                                 return (
                                   <button
                                     key={name}
