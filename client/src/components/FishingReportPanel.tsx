@@ -1,4 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
 import clsx from 'clsx';
 import { useTranslation } from 'react-i18next';
 import i18n from '@/i18n';
@@ -45,8 +54,9 @@ import { ConfirmDialog } from './ConfirmDialog';
 import { FishingProfitCard } from './FishingProfitCard';
 import { Segmented } from './ui/FeaturePage';
 
-/** 鱼种标签单击后等待双击的窗口（毫秒），用于区分「单击看详情」与「双击筛选」。 */
-const SPECIES_DOUBLE_CLICK_WINDOW = 250;
+/** 鱼种标签单击后等待双击的窗口（毫秒），用于区分「单击看详情」与「双击筛选」。
+ * Web 无法读取系统双击间隔，这是同一控件兼顾单击/双击的固定折中窗口。 */
+const SPECIES_DOUBLE_CLICK_WINDOW = 300;
 
 const CreatureWorkbenchModal = lazy(async () => {
   const module = await import('./CreatureWorkbenchModal');
@@ -505,14 +515,22 @@ export function FishingReportPanel({
   }, []);
 
   const handleSpeciesChipClick = useCallback(
-    (name: string, active = false) => {
+    (
+      name: string,
+      active: boolean,
+      event: ReactMouseEvent<HTMLButtonElement>,
+      fallbackToggles = true,
+    ) => {
+      clearSpeciesClickTimer();
       const creatureId = findFishCreatureId(name);
-      // 手册未收录的鱼名（例如新版本新增鱼种）继续沿用原来的单击筛选
+      // 手册未收录的鱼名（例如新版本新增鱼种）继续沿用原来的单击筛选；
+      // 第二次 click 交给双击事件前的去重判断，避免与 onDoubleClick 重复切换。
       if (!creatureId) {
-        applyFishFilter(name, active);
+        if (event.detail > 1) return;
+        applyFishFilter(name, fallbackToggles ? active : false);
         return;
       }
-      clearSpeciesClickTimer();
+      if (event.detail > 1) return;
       speciesClickTimer.current = setTimeout(() => {
         speciesClickTimer.current = null;
         setPreviewCreatureId(creatureId);
@@ -524,6 +542,8 @@ export function FishingReportPanel({
   const handleSpeciesChipDoubleClick = useCallback(
     (name: string, active = false) => {
       clearSpeciesClickTimer();
+      // 未收录鱼名只保留单击筛选，双击不再重复切换。
+      if (!findFishCreatureId(name)) return;
       applyFishFilter(name, active);
     },
     [applyFishFilter, clearSpeciesClickTimer],
@@ -1450,13 +1470,15 @@ export function FishingReportPanel({
                             total: formatDough(unitWeighted * qty),
                           })
                         : undefined;
-                      const chipHint = '单击查看生物手册详情，双击按该鱼种筛选';
+                      const chipHint = findFishCreatureId(name)
+                        ? '单击查看生物手册详情，双击按该鱼种筛选'
+                        : '单击按该鱼种筛选';
                       return (
                         <button
                           key={name}
                           type="button"
                           title={chipTitle ? `${chipTitle}\n${chipHint}` : chipHint}
-                          onClick={() => handleSpeciesChipClick(name, active)}
+                          onClick={(event) => handleSpeciesChipClick(name, active, event)}
                           onDoubleClick={() => handleSpeciesChipDoubleClick(name, active)}
                           className={clsx(
                             'inline-flex h-7 items-center gap-1.5 rounded-[4px] border px-2 text-xs font-medium tabular-nums transition-colors',
@@ -1648,13 +1670,25 @@ export function FishingReportPanel({
                             <div className="flex flex-wrap items-center gap-1.5">
                               {sessionFish.map(([name, qty]) => {
                                 const rarity = getFishRarity(name, sessionRarityMap[name]);
+                                const chipHint = findFishCreatureId(name)
+                                  ? '单击查看生物手册详情，双击按该鱼种筛选'
+                                  : '单击按该鱼种筛选';
                                 return (
                                   <button
                                     key={name}
                                     type="button"
-                                    title="单击查看生物手册详情，双击按该鱼种筛选"
-                                    onClick={() => handleSpeciesChipClick(name, fishFilter === name)}
-                                    onDoubleClick={() => handleSpeciesChipDoubleClick(name, fishFilter === name)}
+                                    title={chipHint}
+                                    onClick={(event) =>
+                                      handleSpeciesChipClick(
+                                        name,
+                                        fishFilter === name,
+                                        event,
+                                        false,
+                                      )
+                                    }
+                                    onDoubleClick={() =>
+                                      handleSpeciesChipDoubleClick(name, fishFilter === name)
+                                    }
                                     className={clsx(
                                       'inline-flex h-6 items-center gap-1 rounded-[4px] border px-2 text-xs font-medium tabular-nums transition-colors',
                                       rarity === 'gold'
